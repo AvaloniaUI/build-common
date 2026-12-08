@@ -13,7 +13,7 @@
 
     <ItemGroup Condition="'$(ResxGenerator)' == 'MicrosoftResxSourceGenerator'">
         <EmbeddedResource Update="**/*.resx" Public="$(ResxGeneratorIsPublic)" EmitFormatMethods="true"/>
-        <PackageReference Include="Microsoft.CodeAnalysis.ResxSourceGenerator" Version="5.0.0-*" PrivateAssets="all"/>
+        <PackageReference Include="Microsoft.CodeAnalysis.ResxSourceGenerator" Version="5.0.0-1.25277.114" PrivateAssets="all"/>
     </ItemGroup>
 
     <ItemGroup Condition="'$(ResxGenerator)' == 'MeziantouResxSourceGenerator'">
