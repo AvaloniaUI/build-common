@@ -18,6 +18,16 @@ using static Serilog.Log;
 
 namespace NukeExtensions;
 
+// Third-party source code that is compiled into a shipped assembly. Package and binary scans
+// cannot find it. LicenseExpression is an SPDX expression. Notes describes local changes.
+public sealed record SbomVendoredComponent(
+    string Name,
+    string Version,
+    string Purl,
+    string LicenseExpression,
+    string? RepositoryUrl = null,
+    string? Notes = null);
+
 // Keep this file synchronized with Avalonia's nukebuild/SbomGenerator.cs.
 // That copy also rebuilds Numerge merge groups.
 public static class SbomGenerator
@@ -61,11 +71,14 @@ public static class SbomGenerator
     //
     // baseIntermediateOutputPath supplies the cyclonedx-dotnet -biop value for an Arcade layout.
     // Other projects use the MSBuild value of ProjectAssetsFile.
+    //
+    // vendoredComponents lists third-party source code that the constituent projects compile.
     public static void GenerateForPackage(Tool cycloneDx, AbsolutePath rootDirectory, AbsolutePath? packagePath,
         AbsolutePath outputDirectory, string version, string packageId, IReadOnlyList<string> constituentProjectIds,
         IReadOnlyList<string>? projectSearchDirs = null,
         IReadOnlyList<string>? additionalProductNames = null,
-        AbsolutePath? baseIntermediateOutputPath = null)
+        AbsolutePath? baseIntermediateOutputPath = null,
+        IReadOnlyList<SbomVendoredComponent>? vendoredComponents = null)
     {
         var scan = ScanConstituentProjects(cycloneDx, rootDirectory, outputDirectory, version, packageId,
             constituentProjectIds, projectSearchDirs, baseIntermediateOutputPath);
@@ -90,7 +103,8 @@ public static class SbomGenerator
 
         FinalizeAndEmit(scan.Value, meta, openContent, outputDirectory, version, packageId,
             constituentProjectIds, additionalProductNames, Array.Empty<AbsolutePath>(),
-            packagePath is null ? null : json => EmbedSbomInArchive((string)packagePath, json));
+            packagePath is null ? null : json => EmbedSbomInArchive((string)packagePath, json),
+            vendoredComponents);
     }
 
     // constituentProjectIds lists every project whose output is part of the VSIX. The list must
@@ -273,7 +287,8 @@ public static class SbomGenerator
     static void FinalizeAndEmit(ConstituentScan scan, PackageMetadata? meta, Func<IPackageReader>? openContent,
         AbsolutePath outputDirectory, string version, string packageId,
         IReadOnlyList<string> constituentProjectIds, IReadOnlyList<string>? additionalProductNames,
-        IReadOnlyList<AbsolutePath> extraNpmPackageJsons, Action<string>? embed)
+        IReadOnlyList<AbsolutePath> extraNpmPackageJsons, Action<string>? embed,
+        IReadOnlyList<SbomVendoredComponent>? vendoredComponents = null)
     {
         var merged = scan.Merged;
         var seenComponentKeys = scan.SeenComponentKeys;
@@ -284,6 +299,8 @@ public static class SbomGenerator
             AddWebappNpmComponents(merged, seenComponentKeys, projectDir, rootRef);
         foreach (var packageJson in extraNpmPackageJsons)
             AddNpmComponentsFromPackageJson(merged, seenComponentKeys, packageJson, rootRef);
+        foreach (var vendored in vendoredComponents ?? Array.Empty<SbomVendoredComponent>())
+            AddVendoredComponent(merged, seenComponentKeys, vendored, rootRef);
 
         if (meta is not null && openContent is not null)
         {
@@ -304,6 +321,35 @@ public static class SbomGenerator
         File.WriteAllText(outputDirectory / $"{packageId}.{version}.cdx.json", sbomJson);
 
         embed?.Invoke(sbomJson);
+    }
+
+    static void AddVendoredComponent(JsonObject merged, HashSet<string> seenComponentKeys,
+        SbomVendoredComponent vendored, string? rootRef)
+    {
+        if (!seenComponentKeys.Add(vendored.Purl))
+            return;
+
+        var component = new JsonObject
+        {
+            ["type"] = "library",
+            ["bom-ref"] = vendored.Purl,
+            ["name"] = vendored.Name,
+            ["version"] = vendored.Version,
+            ["scope"] = "required",
+            ["purl"] = vendored.Purl
+        };
+        if (SpdxToLicenses(vendored.LicenseExpression) is { } licenses)
+            component["licenses"] = licenses;
+        if (vendored.RepositoryUrl is not null)
+            component["externalReferences"] = new JsonArray(
+                new JsonObject { ["url"] = vendored.RepositoryUrl, ["type"] = "vcs" });
+        if (vendored.Notes is not null)
+            component["pedigree"] = new JsonObject { ["notes"] = vendored.Notes };
+
+        var target = merged["components"]?.AsArray() ?? (JsonArray)(merged["components"] = new JsonArray());
+        target.Add(component);
+        if (rootRef is not null)
+            AddDependsOn(merged, rootRef, vendored.Purl);
     }
 
     // Uses the Microsoft.Sbom.Targets manifest layout and the standard *.cdx.json suffix.
