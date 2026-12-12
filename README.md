@@ -13,6 +13,7 @@ Common build targets and scripts necessary for libraries and components
     ```
 
 3. Nuke extension, including BuildToLocalCache and simple obfuscation/ilmerge wrappers
+   To use the extensions, add a `ProjectReference` to `build-common/nuke/NukeExtensions.csproj` from the consumer's `build/_build.csproj`.
 4. Avalonia strong name key and public key
 5. Some branding images, like default nuget package icon
 6. Reusable GitHub Actions workflows under `.github/workflows/`:
