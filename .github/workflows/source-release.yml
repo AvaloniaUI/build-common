@@ -79,10 +79,10 @@ on:
                 type: string
                 default: ""
             dotnet_sdk:
-                description: .NET SDK version. Must be 9.0+ for `dotnet msbuild -getItem/-getProperty`.
+                description: .NET SDK version. Must be 10.0+ for the staging build.
                 required: false
                 type: string
-                default: 9.0.x
+                default: 10.0.x
             runs_on:
                 description: >-
                     Runner for the staging and verify-build jobs. Defaults to
